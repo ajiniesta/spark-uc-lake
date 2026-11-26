@@ -57,10 +57,12 @@ tools=$(mktemp -d)
 ./scripts/check
 ```
 
-**Disco y contexto.** `lsblk -o NAME,SIZE,FSTYPE,UUID,MOUNTPOINTS` distingue el volumen adicional del disco de sistema. Si ya tiene un sistema de archivos, identifica su UUID, crea `/srv/lakehouse` y móntalo (`sudo mount UUID=UUID_VERIFICADO /srv/lakehouse`). Persiste ese montaje en `/etc/fstab` por UUID, con su tipo real, antes del primer despliegue. Verifica con `findmnt --mountpoint /srv/lakehouse` después de cada reinicio. No arranques MicroK8s sin ese volumen. Si el disco está vacío, detente: la preparación destructiva requiere autorización. Ningún script formatea discos.
+**Primera prueba sin volumen adicional.** Ejecuta `export LAKEHOUSE_USE_SYSTEM_DISK=1` antes de los comandos de instalación y en cada nueva sesión SSH en la que los repitas. `bootstrap` creará `/srv/lakehouse/pv` como directorio normal. Los datos persisten entre sesiones, pero comparten espacio con el sistema, las imágenes y el shuffle: comprueba `df -h /` antes de construir y desplegar. Montar después un volumen sobre `/srv/lakehouse` ocultaría estos datos; detén los servicios y migra los datos antes de cambiar de disco.
+
+**Con volumen adicional (por defecto).** `lsblk -o NAME,SIZE,FSTYPE,UUID,MOUNTPOINTS` distingue el volumen adicional del disco de sistema. Si ya tiene un sistema de archivos, identifica su UUID, crea `/srv/lakehouse` y móntalo (`sudo mount UUID=UUID_VERIFICADO /srv/lakehouse`). Persiste ese montaje en `/etc/fstab` por UUID, con su tipo real, antes del primer despliegue. Verifica con `findmnt --mountpoint /srv/lakehouse` después de cada reinicio. No arranques MicroK8s sin ese volumen. Si el disco está vacío, detente: la preparación destructiva requiere autorización. Ningún script formatea discos.
 
 ```bash
-hostname; lsblk -f; findmnt --mountpoint /srv/lakehouse
+hostname; lsblk -f
 export KUBECONFIG="$HOME/.kube/lakehouse.kubeconfig"  # también en futuras sesiones SSH
 ./scripts/bootstrap
 # Si bootstrap acaba de añadirte a microk8s: reconecta por SSH, exporta KUBECONFIG y repítelo.
@@ -145,7 +147,8 @@ Reserva otro sistema de archivos **fuera del volumen de datos**, accesible solo 
 
 ```bash
 set -euo pipefail
-mountpoint -q /srv/lakehouse
+source scripts/common
+mount_guard
 test -z "$(kubectl -n spark get pods -o name)"
 umask 077
 # BACKUP debe estar en el disco de respaldo, ya montado, con espacio y permisos.

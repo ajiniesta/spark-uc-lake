@@ -1,6 +1,9 @@
 # Funciones de los comandos de la VPS.
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 mount_guard() {
+  if [[ ${LAKEHOUSE_USE_SYSTEM_DISK:-0} == 1 ]]; then
+    return 0
+  fi
   mountpoint -q /srv/lakehouse || {
     echo 'Falta el montaje /srv/lakehouse. Identifica el volumen con lsblk -f y findmnt; monta por UUID el sistema de archivos existente. No se formateará ningún disco.' >&2
     return 1
