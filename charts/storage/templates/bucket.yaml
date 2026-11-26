@@ -1,0 +1,30 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  namespace: {{ .Release.Namespace }}
+  name: storage-bucket
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  activeDeadlineSeconds: 180
+  backoffLimit: 4
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      containers:
+        - name: bucket
+          image: {{ .Values.cliImage }}
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              s3() { aws --endpoint-url http://storage:8333 s3api "$@"; }
+              s3 head-bucket --bucket lakehouse || s3 create-bucket --bucket lakehouse
+              s3 head-bucket --bucket lakehouse
+          env:
+            - {name: AWS_DEFAULT_REGION, value: us-east-1}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: {secretKeyRef: {name: lakehouse, key: aws-id}}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: lakehouse, key: aws-key}}

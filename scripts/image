@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname "$0")/common"
+mount_guard
+context_guard
+build_import() {
+  local target=$1 image=$2
+  DOCKER_BUILDKIT=1 docker build --target "$target" --tag "$image" images/
+  docker save "$image" | microk8s ctr image import -
+}
+build_import runtime docker.io/local/lake-spark:3.5.3-1
+build_import catalogo docker.io/local/lake-catalogo:0.7.0-1

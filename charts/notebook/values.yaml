@@ -1,0 +1,7 @@
+image: apache/zeppelin:0.12.0
+resources:
+  requests: {cpu: 100m, memory: 256Mi}
+  limits: {memory: 1536Mi}
+storageClass: lakehouse-local
+size: 4Gi
+runtimeImage: docker.io/local/lake-spark:3.5.3-1

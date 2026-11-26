@@ -1,0 +1,56 @@
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: {{ .Release.Namespace }}
+  name: catalogo
+spec:
+  type: ClusterIP
+  selector: {app: catalogo}
+  ports:
+    - {name: main, port: 8080}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: {{ .Release.Namespace }}
+  name: catalogo
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: catalogo}}
+  template:
+    metadata:
+      labels: {app: catalogo}
+      annotations:
+        checksum/settings: {{ include (print $.Template.BasePath "/settings.yaml") . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      volumes:
+        - name: settings
+          configMap: {name: catalogo-settings}
+      containers:
+        - name: catalogo
+          image: {{ .Values.image | quote }}
+          imagePullPolicy: IfNotPresent
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              umask 077
+              cp /settings/*.properties etc/conf/
+              printf 'hibernate.connection.password=%s\n' "$PG_PASSWORD" >> etc/conf/hibernate.properties
+              exec java -cp "$(cat server/target/classpath):/tmp/postgresql-42.7.13.jar" io.unitycatalog.server.UnityCatalogServer
+          env:
+            - name: PG_PASSWORD
+              valueFrom: {secretKeyRef: {name: lakehouse, key: postgres}}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: {secretKeyRef: {name: lakehouse, key: aws-id}}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: lakehouse, key: aws-key}}
+            - {name: AWS_ENDPOINT_URL_STS, value: 'http://storage.plataforma.svc:8333'}
+            - {name: AWS_REGION, value: us-east-1}
+            - {name: JAVA_TOOL_OPTIONS, value: '-Xmx768m'}
+          volumeMounts:
+            - {name: settings, mountPath: /settings}
+          readinessProbe:
+            httpGet: {port: 8080, path: /api/2.1/unity-catalog/catalogs}

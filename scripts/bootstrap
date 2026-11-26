@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname "$0")/common"
+mount_guard
+if ! snap list microk8s >/dev/null 2>&1; then sudo snap install microk8s --classic --channel=1.32/stable; fi
+sudo microk8s status --wait-ready >/dev/null
+# Kubeconfig dedicado; nunca sustituir la configuración del usuario.
+: "${KUBECONFIG:?Exporta KUBECONFIG como se indica en README.md}"
+if [[ ! -e $KUBECONFIG ]]; then
+  (umask 077; mkdir -p "$(dirname "$KUBECONFIG")"; set -C; sudo microk8s config > "$KUBECONFIG")
+fi
+if ! microk8s kubectl version >/dev/null 2>&1; then
+  sudo usermod -aG microk8s "$USER"
+  echo 'Vuelve a entrar por SSH para activar el grupo microk8s y repite bootstrap.' >&2
+  exit 1
+fi
+context_guard
+microk8s enable dns rbac hostpath-storage
+mount_guard
+sudo mkdir -p /srv/lakehouse/pv
+kubectl apply -f infra/storageclass.yaml
+for ns in plataforma spark; do kubectl create namespace "$ns" --dry-run=client -o yaml | kubectl apply -f -; done

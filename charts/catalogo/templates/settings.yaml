@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  namespace: {{ .Release.Namespace }}
+  name: catalogo-settings
+data:
+  server.properties: |
+    server.env=dev
+    server.authorization=disable
+    s3.bucketPath.0=s3://lakehouse
+    s3.region.0=us-east-1
+    s3.awsRoleArn.0=arn:aws:iam::000000000000:role/lake
+  hibernate.properties: |
+    hibernate.connection.driver_class=org.postgresql.Driver
+    hibernate.connection.url=jdbc:postgresql://postgres.plataforma.svc:5432/unity
+    hibernate.connection.username=unity
+    hibernate.hikari.maximumPoolSize=6
+    hibernate.hbm2ddl.auto=update
+    hibernate.show_sql=false

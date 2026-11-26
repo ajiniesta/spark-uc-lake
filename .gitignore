@@ -1,0 +1,7 @@
+.env
+.env.*
+*.kubeconfig
+*.secret.*
+__pycache__/
+.venv/
+/backups/

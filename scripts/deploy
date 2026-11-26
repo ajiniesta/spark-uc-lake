@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname "$0")/common"
+mount_guard
+context_guard
+exec 9>"${XDG_RUNTIME_DIR:-$HOME}/lakehouse-deploy.lock"
+flock 9
+existing=$(kubectl -n plataforma get secret lakehouse --ignore-not-found -o name)
+if [[ ! $existing ]]; then
+  claims=$(kubectl -n plataforma get pvc postgres storage --ignore-not-found -o name)
+  [[ ! $claims ]] || { echo 'Hay PVC sin su Secret: restaura lakehouse desde la copia.' >&2; exit 1; }
+  python3 scripts/secret.py | kubectl -n plataforma create -f -
+fi
+helmfile --kube-context microk8s sync
+./scripts/configure

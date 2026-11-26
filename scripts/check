@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+for f in scripts/{bootstrap,common,image,deploy,configure,check,test-sts}; do bash -n "$f"; done
+python3 - <<'PY'
+import ast, json, pathlib, yaml
+for p in pathlib.Path('scripts').glob('*.py'): ast.parse(p.read_text(), str(p))
+for d in ('config','notebooks'):
+    for p in pathlib.Path(d).glob('*.json'): json.loads(p.read_text())
+assert yaml.safe_load(pathlib.Path('infra/storageclass.yaml').read_text())['parameters']['pvDir'] == '/srv/lakehouse/pv'
+PY
+python3 - <<'PY'
+import subprocess, yaml
+from pathlib import Path
+from jinja2 import Environment
+releases = yaml.safe_load(Path('helmfile.yaml').read_text())['releases']
+assert {r['name'] for r in releases} == {'postgres','storage','catalogo','notebook','spark-runtime'}
+for r in releases:
+    ns = r['namespace']; name = r['name']; chart = r['chart']
+    assert ns == ('spark' if name == 'spark-runtime' else 'plataforma')
+    subprocess.run(['helm','lint',chart,'--strict','-n',ns],check=True)
+    rendered = subprocess.check_output(['helm','template',name,chart,'-n',ns],text=True)
+    docs = list(yaml.safe_load_all(rendered))
+    assert all(d['metadata']['namespace'] == ns for d in docs)
+    assert all(d['spec']['type'] == 'ClusterIP' for d in docs if d['kind'] == 'Service')
+    assert sum(d['kind']=='PersistentVolumeClaim' for d in docs) == int(name in ('postgres','storage','notebook'))
+    if ns == 'spark': assert all(d['kind'] in ('ServiceAccount','Role','RoleBinding','ConfigMap') for d in docs)
+    print(f'{ns}/{name}: {len(docs)} manifiestos OK')
+    if name == 'notebook':
+        template = next(d for d in docs if d['kind'] == 'ConfigMap')['data']['interpreter.yaml']
+        interpreter = {
+            'namespace': 'spark', 'serviceAccount': 'spark-driver', 'pod': {'name': 'sesion'},
+            'container': {'name': 'spark', 'image': 'local/runtime:prueba'}, 'user': 'anonymous',
+            'group': {'id': 'spark-test', 'name': 'spark'}, 'setting': {'name': 'spark'},
+            'rpc': {'portRange': '12321:12321'}, 'localRepo': '/tmp/local-repo',
+            'memory': '3072Mi', 'cores': '1',
+        }
+        k8s = {'interpreter': interpreter, 'server': {'rpc': {'service': 'notebook.plataforma.svc', 'portRange': 12320}},
+               'envs': {'SPARK_HOME': '/opt/spark', 'ZEPPELIN_SPARK_CONF': '--conf|spark.master=k8s://https://kubernetes.default.svc'}}
+        env = Environment(lstrip_blocks=True, trim_blocks=True)
+        pod, service = yaml.safe_load_all(env.from_string(template).render(zeppelin={'k8s': k8s}))
+        assert pod['spec']['serviceAccountName'] == 'spark-driver'
+        assert service['spec']['selector']['app'] == pod['metadata']['labels']['app']
+        assert {p['port'] for p in service['spec']['ports']} >= {12321, 22321, 22322}
+        assert pod['metadata']['namespace'] == service['metadata']['namespace'] == 'spark'
+PY

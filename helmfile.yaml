@@ -1,0 +1,23 @@
+helmDefaults:
+  wait: true
+  waitForJobs: true
+  timeout: 900
+  createNamespace: false
+releases:
+  - name: postgres
+    namespace: plataforma
+    chart: ./charts/postgres
+  - name: storage
+    namespace: plataforma
+    chart: ./charts/storage
+  - name: catalogo
+    namespace: plataforma
+    chart: ./charts/catalogo
+    needs: [plataforma/postgres, plataforma/storage]
+  - name: spark-runtime
+    namespace: spark
+    chart: ./charts/spark-runtime
+  - name: notebook
+    namespace: plataforma
+    chart: ./charts/notebook
+    needs: [plataforma/catalogo, spark/spark-runtime]

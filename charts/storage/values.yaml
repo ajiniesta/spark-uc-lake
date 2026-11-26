@@ -1,0 +1,7 @@
+image: chrislusf/seaweedfs:4.55
+resources:
+  requests: {cpu: 100m, memory: 256Mi}
+  limits: {memory: 1536Mi}
+storageClass: lakehouse-local
+size: 70Gi
+cliImage: amazon/aws-cli:2.27.49

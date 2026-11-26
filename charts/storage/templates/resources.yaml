@@ -1,0 +1,55 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  namespace: {{ .Release.Namespace }}
+  name: storage
+  annotations: {helm.sh/resource-policy: keep}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ .Values.storageClass }}
+  resources:
+    requests: {storage: {{ .Values.size }} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: {{ .Release.Namespace }}
+  name: storage
+spec:
+  type: ClusterIP
+  selector: {app: storage}
+  ports:
+    - {name: main, port: 8333}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: {{ .Release.Namespace }}
+  name: storage
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: storage}}
+  template:
+    metadata:
+      labels: {app: storage}
+    spec:
+      automountServiceAccountToken: false
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: storage}
+        - name: keys
+          secret:
+            secretName: lakehouse
+            items: [{key: s3.json, path: s3.json}, {key: iam.json, path: iam.json}]
+      containers:
+        - name: storage
+          image: {{ .Values.image | quote }}
+          imagePullPolicy: IfNotPresent
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          args: [server, -ip=127.0.0.1, -ip.bind=127.0.0.1, -s3.ip.bind=0.0.0.0, -s3.port.iceberg=0, -s3.port.lance=0, -dir=/data, -volume.max=32, -master.volumeSizeLimitMB=2048, -s3, -s3.config=/keys/s3.json, -s3.iam.config=/keys/iam.json]
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: keys, mountPath: /keys, readOnly: true}
+          readinessProbe:
+            tcpSocket: {port: 8333}

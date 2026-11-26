@@ -1,0 +1,6 @@
+image: postgres:16.10-bookworm
+resources:
+  requests: {cpu: 100m, memory: 256Mi}
+  limits: {memory: 768Mi}
+storageClass: lakehouse-local
+size: 8Gi

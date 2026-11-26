@@ -1,0 +1,17 @@
+# Funciones de los comandos de la VPS.
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+mount_guard() {
+  mountpoint -q /srv/lakehouse || {
+    echo 'Falta el montaje /srv/lakehouse. Identifica el volumen con lsblk -f y findmnt; monta por UUID el sistema de archivos existente. No se formateará ningún disco.' >&2
+    return 1
+  }
+}
+context_guard() {
+  local context local_cluster selected_cluster
+  context=$(kubectl config current-context)
+  [[ $context == microk8s ]] || { echo "Contexto inesperado: $context (se requiere microk8s)" >&2; return 1; }
+  local_cluster=$(microk8s kubectl get namespace kube-system -o jsonpath='{.metadata.uid}')
+  selected_cluster=$(kubectl get namespace kube-system -o jsonpath='{.metadata.uid}')
+  [[ -n $local_cluster && $selected_cluster == "$local_cluster" ]] || { echo 'El clúster seleccionado no es el MicroK8s local' >&2; return 1; }
+  echo "Contexto: $context; kube-system: $selected_cluster" >&2
+}

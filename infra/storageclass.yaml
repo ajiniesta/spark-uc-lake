@@ -1,0 +1,9 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: lakehouse-local
+provisioner: microk8s.io/hostpath
+parameters:
+  pvDir: /srv/lakehouse/pv
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer

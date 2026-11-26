@@ -1,0 +1,36 @@
+{
+  "name": "Lakehouse",
+  "defaultInterpreterGroup": "spark",
+  "paragraphs": [
+    {
+      "id": "parrafo0",
+      "text": "%spark\nrequire(sc.master.startsWith(\"k8s://\"), s\"Master inesperado: ${sc.master}\")\nprintln(sc.master)\nspark.sql(\"CREATE TABLE IF NOT EXISTS lake.demo.prueba (id BIGINT) USING DELTA LOCATION 's3://lakehouse/demo/prueba'\")\nif (spark.table(\"lake.demo.prueba\").take(1).isEmpty) {\n  spark.range(10).write.mode(\"append\").insertInto(\"lake.demo.prueba\")\n}\n",
+      "config": {},
+      "status": "READY",
+      "settings": {
+        "params": {},
+        "forms": {}
+      }
+    },
+    {
+      "id": "parrafo1",
+      "text": "%spark.sql\nSELECT count(*) AS filas, sum(id) AS suma FROM lake.demo.prueba",
+      "config": {},
+      "status": "READY",
+      "settings": {
+        "params": {},
+        "forms": {}
+      }
+    },
+    {
+      "id": "parrafo2",
+      "text": "%spark.pyspark\nfrom pyspark.sql import functions as F\nfila = spark.table(\"lake.demo.prueba\").agg(F.count(\"*\").alias(\"filas\"), F.sum(\"id\").alias(\"suma\")).first()\nassert (fila.filas, fila.suma) == (10, 45), fila\nprint(fila)",
+      "config": {},
+      "status": "READY",
+      "settings": {
+        "params": {},
+        "forms": {}
+      }
+    }
+  ]
+}

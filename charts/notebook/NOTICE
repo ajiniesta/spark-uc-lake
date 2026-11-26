@@ -1,0 +1,5 @@
+files/interpreter.yaml.j2 is adapted from Apache Zeppelin 0.12.0,
+k8s/interpreter/100-interpreter-spec.yaml (Apache License, Version 2.0).
+Apache Zeppelin, Copyright 2015 - 2024 The Apache Software Foundation.
+This product includes software developed at The Apache Software Foundation
+(https://www.apache.org/). Portions of that software were developed at NFLabs, Inc.

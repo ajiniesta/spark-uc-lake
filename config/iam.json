@@ -1,0 +1,10 @@
+{
+  "sts": {"issuer": "lakehouse", "tokenDuration": "1h", "maxSessionLength": "1h"},
+  "policy": {"defaultEffect": "Deny", "storeType": "memory"},
+  "roles": [{
+    "roleName": "lake", "roleArn": "arn:aws:iam::000000000000:role/lake",
+    "trustPolicy": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"AWS": "arn:aws:iam::000000000000:user/catalogo"}, "Action": ["sts:AssumeRole"]}]},
+    "attachedPolicies": ["objetos"]
+  }],
+  "policies": [{"name": "objetos", "document": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": ["s3:*"], "Resource": ["arn:aws:s3:::lakehouse", "arn:aws:s3:::lakehouse/*"]}]}}]
+}
