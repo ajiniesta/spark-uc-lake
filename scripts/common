@@ -1,14 +1,43 @@
 # Funciones de los comandos de la VPS.
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-mount_guard() {
-  if [[ ${LAKEHOUSE_USE_SYSTEM_DISK:-0} == 1 ]]; then
-    return 0
-  fi
-  mountpoint -q /srv/lakehouse || {
-    echo 'Falta el montaje /srv/lakehouse. Identifica el volumen con lsblk -f y findmnt; monta por UUID el sistema de archivos existente. No se formateará ningún disco.' >&2
+# Devuelve el directorio de los PV de este clúster. Solo bootstrap puede inicializarlo.
+storage_path() {
+  local existing base pv_dir
+  existing=$(kubectl get storageclass lakehouse-local --ignore-not-found \
+    --allow-missing-template-keys=false -o 'jsonpath={.parameters.pvDir}') || return 1
+  base=${LAKEHOUSE_DATA_DIR:-${existing%/pv}}
+  base=${base:-/srv/lakehouse}
+  [[ $base == /* ]] || { echo 'LAKEHOUSE_DATA_DIR debe ser una ruta absoluta.' >&2; return 1; }
+  base=$(realpath -ms -- "$base") || return 1
+  [[ $base != / ]] || { echo 'Elige una carpeta de datos distinta de /.' >&2; return 1; }
+  pv_dir=$base/pv
+  if [[ ${LAKEHOUSE_USE_SYSTEM_DISK:-1} == 0 ]] && ! mountpoint -q -- "$base"; then
+    echo "Falta el montaje solicitado en $base. Comprueba lsblk -f y findmnt." >&2
     return 1
-  }
+  fi
+  if [[ -n $existing ]]; then
+    [[ $existing == "$pv_dir" ]] || { echo "lakehouse-local ya usa $existing. Para cambiarlo, migra los datos." >&2; return 1; }
+    [[ -d $pv_dir ]] || { echo "Falta el directorio registrado: $pv_dir. Comprueba el disco y los datos." >&2; return 1; }
+  elif [[ ${1:-} != --bootstrap ]]; then
+    echo 'Falta la StorageClass lakehouse-local. Ejecuta ./scripts/bootstrap.' >&2
+    return 1
+  fi
+  printf '%s\n' "$pv_dir"
 }
+
+storage_manifest() {
+  python3 - "$1" <<'PYTHON'
+import json
+import sys
+import yaml
+
+with open('infra/storageclass.yaml') as source:
+    manifest = yaml.safe_load(source)
+manifest['parameters']['pvDir'] = sys.argv[1]
+print(json.dumps(manifest))
+PYTHON
+}
+
 context_guard() {
   local context local_cluster selected_cluster
   context=$(kubectl config current-context)

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "$0")/common"
-mount_guard
 if ! snap list microk8s >/dev/null 2>&1; then sudo snap install microk8s --classic --channel=1.32/stable; fi
 sudo microk8s status --wait-ready >/dev/null
 # Kubeconfig dedicado; nunca sustituir la configuración del usuario.
@@ -15,8 +14,9 @@ if ! microk8s kubectl version >/dev/null 2>&1; then
   exit 1
 fi
 context_guard
+pv_dir=$(storage_path --bootstrap)
+sudo mkdir -p -- "$pv_dir"
 microk8s enable dns rbac hostpath-storage
-mount_guard
-sudo mkdir -p /srv/lakehouse/pv
-kubectl apply -f infra/storageclass.yaml
+storage_manifest "$pv_dir" | kubectl apply -f -
+echo "Directorio de los PVC: $pv_dir"
 for ns in plataforma spark; do kubectl create namespace "$ns" --dry-run=client -o yaml | kubectl apply -f -; done

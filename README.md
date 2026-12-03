@@ -1,6 +1,6 @@
 # Lakehouse Delta en MicroK8s
 
-Laboratorio para **un usuario y una sesión** en Ubuntu Server 24.04 x86-64, 4 vCPU, 16 GB, disco de sistema de 50 GB y un volumen de 100 GB en `/srv/lakehouse`. Zeppelin resuelve `lake.demo.prueba` mediante la API REST de Unity Catalog (UC); el driver y el ejecutor acceden a los objetos directamente por S3A con credenciales temporales. No hay un clúster Spark standalone, metastore Hive compartido ni almacenamiento de tablas en el driver.
+Laboratorio para **un usuario y una sesión** en Ubuntu Server 24.04 x86-64, 4 vCPU, 16 GB y una carpeta persistente en la VPS (por defecto `/srv/lakehouse`). Zeppelin resuelve `lake.demo.prueba` mediante la API REST de Unity Catalog (UC); el driver y el ejecutor acceden a los objetos directamente por S3A con credenciales temporales. No hay un clúster Spark standalone, metastore Hive compartido ni almacenamiento de tablas en el driver.
 
 | Namespace | Release | Qué queda instalado |
 |---|---|---|
@@ -57,15 +57,15 @@ tools=$(mktemp -d)
 ./scripts/check
 ```
 
-**Primera prueba sin volumen adicional.** Ejecuta `export LAKEHOUSE_USE_SYSTEM_DISK=1` antes de los comandos de instalación y en cada nueva sesión SSH en la que los repitas. `bootstrap` creará `/srv/lakehouse/pv` como directorio normal. Los datos persisten entre sesiones, pero comparten espacio con el sistema, las imágenes y el shuffle: comprueba `df -h /` antes de construir y desplegar. Montar después un volumen sobre `/srv/lakehouse` ocultaría estos datos; detén los servicios y migra los datos antes de cambiar de disco.
+**Carpeta de datos.** Ejecuta los comandos de abajo en la VPS. Por defecto, `bootstrap` crea `/srv/lakehouse/pv` en el disco del sistema. Para usar otra carpeta, define `LAKEHOUSE_DATA_DIR` con su ruta absoluta antes del primer `bootstrap`. La StorageClass guarda la ruta y los siguientes despliegues la reutilizan, incluso en una sesión SSH nueva. Cambiar la ruta de una instalación con datos requiere una migración.
 
-**Con volumen adicional (por defecto).** `lsblk -o NAME,SIZE,FSTYPE,UUID,MOUNTPOINTS` distingue el volumen adicional del disco de sistema. Si ya tiene un sistema de archivos, identifica su UUID, crea `/srv/lakehouse` y móntalo (`sudo mount UUID=UUID_VERIFICADO /srv/lakehouse`). Persiste ese montaje en `/etc/fstab` por UUID, con su tipo real, antes del primer despliegue. Verifica con `findmnt --mountpoint /srv/lakehouse` después de cada reinicio. No arranques MicroK8s sin ese volumen. Si el disco está vacío, detente: la preparación destructiva requiere autorización. Ningún script formatea discos.
+Si prefieres un volumen adicional, móntalo antes de ejecutar `bootstrap`. Puedes usar `lsblk -f` para identificarlo y `findmnt --mountpoint "$LAKEHOUSE_DATA_DIR"` para verificar el montaje. Con `export LAKEHOUSE_USE_SYSTEM_DISK=0`, `bootstrap` y `deploy` exigirán que la carpeta sea un punto de montaje. En ese caso, configura el montaje por UUID en `/etc/fstab` para que esté disponible antes de que arranque MicroK8s.
 
 ```bash
-hostname; lsblk -f
+# Opcional antes del primer bootstrap: export LAKEHOUSE_DATA_DIR=/var/lib/lakehouse
 export KUBECONFIG="$HOME/.kube/lakehouse.kubeconfig"  # también en futuras sesiones SSH
 ./scripts/bootstrap
-# Si bootstrap acaba de añadirte a microk8s: reconecta por SSH, exporta KUBECONFIG y repítelo.
+# Si bootstrap te añade al grupo microk8s, reconecta por SSH y repite las exportaciones y bootstrap.
 kubectl config current-context; kubectl get nodes -o wide
 docker info >/dev/null
 ./scripts/image
@@ -76,7 +76,7 @@ kubectl -n spark get pods
 
 `bootstrap` prepara un kubeconfig privado si no existe. Antes de cambiar el clúster los scripts comparan el contexto `microk8s` y el UID de `kube-system` con el MicroK8s de la VPS. `deploy` reutiliza el Secret `lakehouse`; espera los probes y el Job del bucket antes de instalar los consumidores. `configure` comprueba la emisión por STS, crea el catálogo y el esquema, actualiza solo las propiedades declaradas e importa la nota una vez. Guarda su ID en el ConfigMap `lakehouse-note`: renombrar o editar la nota no provoca una segunda importación. No actives `bash -x` ni vuelques los Secrets. Un objeto Secret de Kubernetes no es una copia cifrada.
 
-Los PVC escriben en `/srv/lakehouse/pv`. El provisionador hostpath no impone cuotas reales. Docker usa su `DockerRootDir`; containerd de MicroK8s escribe normalmente en `/var/snap/microk8s/common/var/lib/containerd`. El shuffle, los logs y los directorios de trabajo efímeros viven en el disco del nodo (emptyDir/kubelet o capa escribible del contenedor). Vigila **ambos** discos, especialmente durante el build y la importación de imágenes grandes: `df -h / /srv/lakehouse; docker system df; microk8s ctr images ls`. No purgues imágenes ni PVC para actualizar una release.
+Para ver dónde escriben los PVC y cuánto espacio queda, ejecuta `pv_dir=$(kubectl get sc lakehouse-local -o jsonpath='{.parameters.pvDir}')` y `df -h / "$pv_dir"`. El provisionador hostpath no impone cuotas reales. Si usas el disco del sistema, los datos comparten espacio con las imágenes, los logs y el shuffle. Comprueba el espacio antes de construir las imágenes y durante la prueba. Docker usa su `DockerRootDir` (`docker system df`) y containerd de MicroK8s escribe normalmente en `/var/snap/microk8s/common/var/lib/containerd` (`microk8s ctr images ls`). No purgues imágenes ni PVC para actualizar una release.
 
 ## Acceso y prueba de aceptación
 
@@ -120,7 +120,7 @@ Reabre la nota por el mismo ID, verifica la edición y ejecuta solo la lectura. 
 
 ## Actualización y diagnóstico
 
-Desde el clon actualizado, tras cerrar el intérprete y verificar el contexto y el montaje:
+Desde el clon actualizado, tras cerrar el intérprete y verificar el contexto y la carpeta de datos:
 
 ```bash
 ./scripts/check
@@ -148,7 +148,8 @@ Reserva otro sistema de archivos **fuera del volumen de datos**, accesible solo 
 ```bash
 set -euo pipefail
 source scripts/common
-mount_guard
+context_guard
+pv_dir=$(storage_path)
 test -z "$(kubectl -n spark get pods -o name)"
 umask 077
 # BACKUP debe estar en el disco de respaldo, ya montado, con espacio y permisos.
@@ -167,12 +168,12 @@ kubectl -n plataforma scale deploy/notebook deploy/catalogo --replicas=0
 kubectl -n plataforma wait --for=delete pod -l 'app in (notebook,catalogo)' --timeout=180s
 kubectl -n plataforma scale deploy/storage deploy/postgres --replicas=0
 kubectl -n plataforma wait --for=delete pod -l 'app in (storage,postgres)' --timeout=180s
-sudo tar --numeric-owner --xattrs --acls -C /srv/lakehouse -cpf - pv > "$BACKUP/pv.tar"
+sudo tar --numeric-owner --xattrs --acls -C "$(dirname "$pv_dir")" -cpf - pv > "$BACKUP/pv.tar"
 (cd "$BACKUP" && sha256sum *.json pv.tar revision > SHA256SUMS)
 ./scripts/deploy  # vuelve a poner en servicio la instalación original
 ```
 
-**Restaurar en una VPS de reemplazo**, sin PVC ni datos previos: usa el mismo commit, versiones, arquitectura y nombre de nodo (`.spec.nodeAffinity` en las copias de PV). Si cambió el nombre, ajusta únicamente ese selector al nodo que realmente monta el volumen restaurado. No extraigas el archivo sobre un volumen en uso. En la VPS nueva, desde la raíz del clon:
+**Restaurar en una VPS de reemplazo**, sin PVC ni datos previos: usa el mismo commit, versiones, arquitectura y nombre de nodo (`.spec.nodeAffinity` en las copias de PV). Exporta `LAKEHOUSE_DATA_DIR` con la misma ruta absoluta de la instalación original, ya que las copias de PV contienen rutas del host. Si cambió el nombre, ajusta únicamente ese selector al nodo que realmente monta el volumen restaurado. No extraigas el archivo sobre un volumen en uso. En la VPS nueva, desde la raíz del clon:
 
 ```bash
 set -euo pipefail
@@ -182,8 +183,10 @@ export KUBECONFIG="$HOME/.kube/lakehouse.kubeconfig"
 ./scripts/bootstrap
 ./scripts/image
 test -z "$(kubectl -n plataforma get pvc -o name)"
-test -z "$(sudo find /srv/lakehouse/pv -mindepth 1 -print -quit)"
-sudo tar --numeric-owner --acls --xattrs -C /srv/lakehouse -xpf "$BACKUP/pv.tar"
+source scripts/common
+pv_dir=$(storage_path)
+test -z "$(sudo find "$pv_dir" -mindepth 1 -print -quit)"
+sudo tar --numeric-owner --acls --xattrs -C "$(dirname "$pv_dir")" -xpf "$BACKUP/pv.tar"
 kubectl create -f "$BACKUP/secret.json" -f "$BACKUP/note.json"
 for claim in postgres storage notebook; do
   kubectl create -f "$BACKUP/pv-$claim.json" -f "$BACKUP/pvc-$claim.json"
@@ -197,4 +200,4 @@ Comprueba los tres `Bound`, las notas editadas, la API con Spark apagado y la le
 
 - **Validación estática:** `./scripts/check` (Helm 3.18.4): cinco lints sin fallos, cinco renders, 22 manifiestos, tres PVC en `plataforma`. Se renderizó además la plantilla de sesión con datos de ejemplo. `helmfile show-dag`, `helmfile template` y el render con selector `name=notebook` funcionaron con Helmfile 1.1.7.
 - **Prueba funcional local, sin Kubernetes:** se construyeron ambos targets del Dockerfile. En una red Docker temporal, con PostgreSQL 16.10, el servidor UC y SeaweedFS de los charts, el runtime ejecutó los párrafos de datos mediante `spark-shell --master 'local[2]'` y `spark-submit` (solo se adaptó la aserción del master). Scala escribió la tabla, SQL verificó 10 y 45, UC devolvió los metadatos con Spark detenido y un proceso PySpark nuevo obtuvo `Row(filas=10, suma=45)`. La implementación de `test-sts` leyó el commit con credenciales `READ` de UC y obtuvo `403 AccessDenied` en las dos operaciones prohibidas. En otra prueba contra la API real de Zeppelin, dos configuraciones/importaciones consecutivas dejaron una nota con tres párrafos. Son pruebas funcionales, no medidas de rendimiento.
-- **Pendiente en la VPS:** el host de desarrollo no tenía `/srv/lakehouse` montado y `bootstrap` se detuvo antes de aplicar cambios. No se ejecutó Helm contra ese clúster. Siguen pendientes el enlace de PVC, el segundo despliegue, el túnel, RBAC/RPC y el ciclo real intérprete–ejecutor–cero pods desde Zeppelin. Usa la secuencia de instalación y los seis pasos de aceptación anteriores.
+- **Pendiente en la VPS:** quedan por validar el despliegue sobre una carpeta del disco del sistema, el enlace de PVC, el segundo despliegue, el túnel, RBAC/RPC y el ciclo real intérprete–ejecutor–cero pods desde Zeppelin. Usa la secuencia de instalación y los seis pasos de aceptación anteriores.

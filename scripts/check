@@ -2,6 +2,27 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 for f in scripts/{bootstrap,common,image,deploy,configure,check,test-sts}; do bash -n "$f"; done
+# Simular solo la consulta a Kubernetes. La carpeta y el manifiesto son reales.
+(
+  source scripts/common
+  unset LAKEHOUSE_DATA_DIR LAKEHOUSE_USE_SYSTEM_DISK
+  registered=''
+  kubectl() { printf '%s' "$registered"; }
+  [[ $(storage_path --bootstrap) == /srv/lakehouse/pv ]]
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  LAKEHOUSE_DATA_DIR="$scratch/datos de prueba"
+  registered=$(storage_path --bootstrap)
+  [[ $registered == "$LAKEHOUSE_DATA_DIR/pv" ]]
+  mkdir -p -- "$registered"
+  storage_manifest "$registered" | python3 -c \
+    'import json, sys; assert json.load(sys.stdin)["parameters"]["pvDir"] == sys.argv[1]' "$registered"
+  unset LAKEHOUSE_DATA_DIR
+  [[ $(storage_path) == "$registered" ]]
+  if LAKEHOUSE_DATA_DIR="$scratch/otra" storage_path --bootstrap 2>/dev/null; then exit 1; fi
+  rmdir -- "$registered"
+  if storage_path --bootstrap 2>/dev/null; then exit 1; fi
+)
 python3 - <<'PY'
 import ast, json, pathlib, yaml
 for p in pathlib.Path('scripts').glob('*.py'): ast.parse(p.read_text(), str(p))

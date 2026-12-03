@@ -6,7 +6,7 @@ Construye un repositorio Git que pueda clonarse en una VPS de UpCloud y desplega
 
 Si ya existe un proyecto, lee primero `README.md`, `helmfile.yaml`, los charts y los scripts. Conserva sus comandos y los cambios del usuario. Si solo existe este archivo, crea los entregables descritos abajo. Escribe la documentación operativa en español y mantén los secretos fuera de Git.
 
-El primer entorno es un laboratorio de un usuario, Ubuntu Server 24.04 x86-64, MicroK8s mononodo, 4 vCPU, 16 GB de RAM y un volumen adicional de 100 GB montado en `/srv/lakehouse`. Usa este presupuesto para dimensionar una sesión interactiva. Las pruebas de rendimiento deberán indicar datos de entrada, recursos y tiempos medidos.
+El primer entorno es un laboratorio de un usuario, Ubuntu Server 24.04 x86-64, MicroK8s mononodo, 4 vCPU, 16 GB de RAM y una carpeta persistente de la VPS para los datos. Usa este presupuesto para dimensionar una sesión interactiva. Las pruebas de rendimiento deberán indicar datos de entrada, recursos y tiempos medidos.
 
 ## Arquitectura que debes preservar
 
@@ -22,7 +22,7 @@ En esta fase el cómputo bajo demanda libera recursos de una VPS compartida. La 
 ## Entregables y flujo de trabajo
 
 - Mantén cinco releases Helm independientes: `postgres`, `storage`, `catalogo`, `spark-runtime` y `notebook`. Declara sus dependencias en `helmfile.yaml`. La release del runtime prepara permisos y configuración. Zeppelin y Spark gestionan los pods de cada sesión.
-- Proporciona `./scripts/bootstrap` para preparar MicroK8s, DNS, RBAC y la StorageClass local. Antes de aprovisionar PVC, verifica que `/srv/lakehouse` es un punto de montaje. Si falta, indica cómo identificar y montar el disco. El script debe preservar los datos existentes.
+- Proporciona `./scripts/bootstrap` para preparar MicroK8s, DNS, RBAC y la StorageClass local. Para los PVC usa una carpeta configurable de la VPS, por defecto `/srv/lakehouse`, y admite un volumen montado de forma opcional. El script debe preservar los datos existentes.
 - Proporciona `./scripts/image` para construir la imagen con los JAR necesarios e importarla en el containerd de MicroK8s. Fija versiones explícitas. En el proyecto existente, el punto de partida es Spark 3.5.3, Scala 2.12, Delta 3.2.1, conector UC 0.2.0, servidor UC 0.7.0 y Zeppelin 0.12.0. Trata esa combinación como pendiente de validación integral. Si cambias una versión, revisa los artefactos de Scala, Hadoop/S3 y las imágenes del driver y los ejecutores conjuntamente.
 - Proporciona `./scripts/deploy` para crear o reutilizar secretos, instalar las releases, preparar el bucket y el catálogo e importar la nota de ejemplo. Repetir el despliegue debe conservar las credenciales, PVC y notas editadas. Guarda los valores configurables en el repositorio y genera los secretos en la VPS.
 - Proporciona `./scripts/check` para ejecutar validaciones locales sin acceso a la VPS. Incluye en el README los comandos desde un clon limpio, los requisitos de instalación, el túnel, la actualización y el diagnóstico de fallos de imagen, permisos, S3 y STS.

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "$0")/common"
-mount_guard
 context_guard
+storage_path >/dev/null
 exec 9>"${XDG_RUNTIME_DIR:-$HOME}/lakehouse-deploy.lock"
 flock 9
 existing=$(kubectl -n plataforma get secret lakehouse --ignore-not-found -o name)
